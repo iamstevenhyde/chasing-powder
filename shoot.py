@@ -21,6 +21,9 @@ try:
           try: log[name]=pg.evaluate('window.__selfTest()')
           except Exception as ex: log[name]=str(ex)
         log[f'{r}_{vw}_errors']=errs[:8]
+        if vw=='desk':  # frame rate: spinning (no mtnStill), rAF deltas over 4 s
+          pg.goto(f'http://localhost:8765/team.html?mtnDemo=maxed&mtnWeather=normal&mtnPreview=1&renderer={r}'); pg.wait_for_timeout(4000)
+          log[f'{r}_fps']=pg.evaluate('new Promise(res=>{const d=[];let l=performance.now();function f(t){d.push(t-l);l=t;if(d.length<240)requestAnimationFrame(f);else{d.sort((a,b)=>a-b);res({median_ms:+d[120].toFixed(2),p95_ms:+d[228].toFixed(2),fps:Math.round(1000/d[120])})}}requestAnimationFrame(f)})')
         pg.close()
     b.close()
 finally:

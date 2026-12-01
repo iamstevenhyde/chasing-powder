@@ -21,3 +21,13 @@ Fixes: pull-back capped at 1.4x, target lowered; terrain shader warms and lifts 
 Scores gl/three: phone 5/6, mountain 7/7, props 7/7, light 6/7, paper 8/6.
 Still worse than gl: paper grain and painterly clouds (gl's sky shader is richer), drought sky richness. Both: muddy ridge smears, no contact shadows.
 Not fixed (left for next loop): port gl's sky shader (fbm clouds, screen grain) into a three ShaderMaterial background; blob contact shadows; phone fit by island width; NaN bounding-sphere warning from one transient buffer.
+
+## Loops 4-9 (three is now the default; ?renderer=gl falls back)
+- Loop 4: YES. three >= gl everywhere (desk 8/7 typical, phone 6/4). Fixes before it: three default, gl sky shader ported, NaN bounds fixed, cooler rock, blob contact shadows, screen grain, phone fit by width.
+- Loop 5: NO. Worse only phone maxed_powder (6 vs 6.5): flakes clumped. Island whole but small on phones.
+- Loop 6: NO. Worse only desk s3_drought (7 vs 8): grey rock cancelled the drought warmth.
+- Loop 7: NO. All phone states worse: this judge wanted bigger props over a whole island (3 vs 7-8).
+- Loop 8: NO. Phone s1, drought, maxed, powder worse on prop size; desk drought equal.
+- Loop 9: NO. Worse only phone s3_drought (6 vs 6.5): flat tan sky, empty band below island. Desk drought and phone maxed equal; all else three better.
+- Phone framing flip-flopped between judges (whole island vs readable props); settled on pull-back cap 1.3.
+- Not merged: loop 9 judge has phone s3_drought worse. Left: painterly drought clouds on phone, empty band under the island on phone, mild right-ridge smudge, faceted plinth seam.

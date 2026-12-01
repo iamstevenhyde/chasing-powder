@@ -4201,9 +4201,10 @@ var QUALITY = {shadows:true, shadowStrength:0.58}, SHADOW_SIZE = 2048, shadowFbo
   return { init, setState, setYaw, getYaw, render, selfTest, quality, hitTest, setReveal, setArt,
     exportCPU, stepParticles, makeNameCanvas, setRevealCPU: function(d){ revealDelay = d || {}; } };
 })();
-// Renderer switch (prototype, branch threejs-proto): ?renderer=three swaps in mountain-three.js,
+// Renderer switch: mountain-three.js is the default renderer; ?renderer=gl falls back to raw GL.
+// mountain-three.js
 // which implements the same API with three.js on top of exportCPU(); anything else keeps raw GL.
-const MTN_RENDERER = new URLSearchParams(location.search).get('renderer') === 'three' ? 'three' : 'gl';
+const MTN_RENDERER = new URLSearchParams(location.search).get('renderer') === 'gl' ? 'gl' : 'three'; // three.js is the default; ?renderer=gl keeps the raw-GL fallback
 function makeThreeShim(raw){
   let impl = null; const pend = {canvas:null, state:null, yaw:0.3, reveal:{}, art:null};
   window.__mtnThreeReady = (factory) => {

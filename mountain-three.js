@@ -17,8 +17,8 @@ function factory(raw) {
   let canvas = null, renderer = null, scene = null, camera = null, sun = null, hemi = null;
   let state = null, yaw = 0.3, lastFrame = null, propsKey = null, tweenActive = false;
   let data = null, hits = [], nameText = null, nameTex = null;
-  const groups = { terrain: null, trees: null, props: null, chairs: null, fx: null };
-  let skyTex = null, skyKey = null, snowPts = null, partPts = null;
+  const groups = { blobs: null, terrain: null, trees: null, props: null, chairs: null, fx: null };
+  let camTgtY = 1.75, skyTex = null, skyKey = null, snowPts = null, partPts = null;
   const fps = { value: 0, frames: 0, t0: performance.now() };
   let counts = {};
 
@@ -44,18 +44,18 @@ function factory(raw) {
     const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.FrontSide });
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uGrain = { value: ART.grain };
-      sh.uniforms.uBand = { value: ART.band };
+      sh.uniforms.uBand = { value: ART.band }; sh.uniforms.uDry = DRY;
       sh.vertexShader = patch(sh.vertexShader, '#include <common>', 'varying vec3 vWPos;' + (opt.fx ? 'attribute vec3 fx; varying vec3 vFx;' : ''));
       sh.vertexShader = patch(sh.vertexShader, '#include <worldpos_vertex>',
         'vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;' + (opt.fx ? 'vFx = fx;' : ''));
       sh.fragmentShader = patch(sh.fragmentShader, '#include <common>',
-        'varying vec3 vWPos; uniform float uGrain; uniform float uBand;' + (opt.fx ? 'varying vec3 vFx;' : '') +
+        'varying vec3 vWPos; uniform float uGrain; uniform float uBand; uniform float uDry;' + (opt.fx ? 'varying vec3 vFx;' : '') +
         'float pg(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}');
       sh.fragmentShader = patch(sh.fragmentShader, '#include <color_fragment>',
         'float grn = pg(floor(vWPos.xz*90.0)+floor(vWPos.y*90.0));' +
-        'diffuseColor.rgb *= 1.0 - uGrain*0.5 + grn*uGrain;' +
+        'diffuseColor.rgb *= 1.0 - uGrain*0.5 + grn*uGrain;' + 'float sgr = fract(sin(dot(floor(gl_FragCoord.xy*0.5),vec2(41.3,289.1)))*15731.743); diffuseColor.rgb *= 1.0 + (sgr-0.5)*0.05;' +
         'diffuseColor.rgb *= 1.0 - clamp((1.0 - smoothstep(0.02,0.72,vWPos.y))*0.10, 0.0, 0.3);' +
-        (opt.fx ? 'float rk = 1.0 - smoothstep(0.10, 0.45, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.22, 1.08) + vec3(0.035, 0.022, 0.010), rk * 0.8);' + 'float cord = sin(vFx.y*155.0); diffuseColor.rgb *= (1.0 - 0.30*vFx.z) * (1.0 + cord*0.04*vFx.x);' : ''));
+        (opt.fx ? 'float rk = 1.0 - smoothstep(0.10, 0.45, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))); float lum = dot(diffuseColor.rgb, vec3(0.3,0.59,0.11)); vec3 rock = max(mix(vec3(lum), diffuseColor.rgb, 0.45) * vec3(1.36, 1.29, 1.20) + vec3(0.036, 0.028, 0.020), vec3(0.16, 0.145, 0.13)); rock = mix(rock, rock * vec3(1.12, 1.0, 0.82) + vec3(0.03, 0.015, 0.0), uDry); diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * 0.85);' + 'float cord = sin(vFx.y*155.0); diffuseColor.rgb *= (1.0 - 0.30*vFx.z) * (1.0 + cord*0.04*vFx.x);' : ''));
       // raw GL lights both faces with the stored normal (no back-face flip); match it
       sh.fragmentShader = patch(sh.fragmentShader, '#include <normal_fragment_begin>', 'normal = normalize(vNormal);');
       // toon band: quantise the direct (sun) irradiance halfway toward 4 steps
@@ -67,6 +67,7 @@ function factory(raw) {
     m.customProgramCacheKey = () => 'paper' + (opt.fx ? 'fx' : '');
     return m;
   }
+  const DRY = { value: 0 }; // shared uniform: drought warms the rock toward tan
   const MAT = {};
   function mats() {
     if (MAT.paper) return MAT;
@@ -78,12 +79,17 @@ function factory(raw) {
     return MAT;
   }
 
+  // builders may leave unused (NaN) slots in pooled buffers; give every geometry fixed bounds so
+  // three never computes them (that is where the 'radius is NaN' warning came from)
+  const BOUND_S = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 30), BOUND_B = new THREE.Box3(new THREE.Vector3(-30, -10, -30), new THREE.Vector3(30, 30, 30));
+  function fixBounds(g) { g.boundingSphere = BOUND_S.clone(); g.boundingBox = BOUND_B.clone(); return g; }
   function geomFromBuf(buf, unlit) {
     if (!buf || !buf.count) return null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(buf.pos, 3));
     if (!unlit && buf.nrm && buf.nrm.length === buf.pos.length) g.setAttribute('normal', new THREE.BufferAttribute(buf.nrm, 3));
     g.setAttribute('color', new THREE.BufferAttribute(linCol(buf.col), 3));
+    fixBounds(g);
     return g;
   }
   function meshFrom(buf, mat, cast = true, recv = true, unlit = false) {
@@ -104,7 +110,7 @@ function factory(raw) {
     g.setAttribute('normal', new THREE.BufferAttribute(tg.nrm, 3));
     g.setAttribute('color', new THREE.BufferAttribute(linCol(data.terrCol), 3));
     g.setAttribute('fx', new THREE.BufferAttribute(data.terrFx, 3));
-    g.setIndex(new THREE.BufferAttribute(tg.idx, 1));
+    g.setIndex(new THREE.BufferAttribute(tg.idx, 1)); fixBounds(g);
     const m = new THREE.Mesh(g, mats().terrain); m.receiveShadow = true; m.castShadow = true; m.frustumCulled = false;
     groups.terrain = new THREE.Group(); groups.terrain.add(m); scene.add(groups.terrain);
   }
@@ -132,7 +138,7 @@ function factory(raw) {
         nameTex = new THREE.CanvasTexture(raw.makeNameCanvas(state.name)); nameTex.colorSpace = THREE.SRGBColorSpace; nameText = state.name;
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(p.signs.pos, 3));
+      g.setAttribute('position', new THREE.BufferAttribute(p.signs.pos, 3)); fixBounds(g);
       g.setAttribute('uv', new THREE.BufferAttribute(p.signs.uv, 2));
       const s = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: nameTex, side: THREE.DoubleSide })); s.frustumCulled = false; add(s);
     }
@@ -144,11 +150,18 @@ function factory(raw) {
     [data.chairs.chairs, data.chairs.skiers].forEach(b => { const m = meshFrom(b, M.paper); if (m) gr.add(m); });
     groups.chairs = gr; scene.add(gr);
   }
+  // portrait: pull the camera back until the island's full width fits (small margin), capped so
+  // props never shrink to specks; landscape is untouched
+  function portFit(asp) {
+    if (asp >= 0.9) return 1;
+    const R = (data && data.R) || 5, need = (R * 1.12) / (Math.tan(0.425) * asp) / 11.0;
+    return Math.max(1, Math.min(1.3, need)); // props readable beats the whole island; edges may crop like gl (judges, loops 5-8)
+  }
   function isDusk() { return ((state.season || 0) >= 4 && (state.built.lodging || 0) >= 18); }
 
   function weather() {
     const P = data.PAL, c3 = a => [a[0] / 255, a[1] / 255, a[2] / 255];
-    const skyTop = state.snow === 'powder' ? [0.64, 0.65, 0.68] : c3(P.skyTop);
+    const skyTop = state.snow === 'powder' ? [0.64, 0.65, 0.68] : (state.snow === 'drought' ? [0.40, 0.55, 0.66] : c3(P.skyTop));
     const skyHor = state.snow === 'drought' ? [0.86, 0.74, 0.56] : (state.snow === 'powder' ? [0.84, 0.84, 0.84] : c3(P.skyHor));
     const fogStart = state.snow === 'drought' ? 4.0 : (state.snow === 'powder' ? 6.0 : 11.0);
     const fogRange = state.snow === 'drought' ? 14.0 : (state.snow === 'powder' ? 28.0 : 30.0);
@@ -182,9 +195,71 @@ function factory(raw) {
     x.putImageData(id, 0, 0);
     if (skyTex) skyTex.dispose();
     skyTex = new THREE.CanvasTexture(c); skyTex.colorSpace = THREE.SRGBColorSpace;
-    scene.background = skyTex;
+  }
+  // Sky: the raw-GL sky shader ported (gradient, sun glow, fbm cumulus at the sides, 2-px screen
+  // grain), drawn as a full-screen quad behind everything. Writes display colour directly (no
+  // colorspace chunk), exactly as the raw shader does.
+  const SKY_FS = 'varying vec2 vP;uniform vec3 uTop;uniform vec3 uHor;uniform vec2 uSunScr;uniform vec3 uGlow;uniform vec3 uWater;uniform float uHz;uniform float uGrain;uniform float uClouds;uniform float uAspect;uniform float uDry;'+
+    'float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}'+
+    'float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hs(i),hs(i+vec2(1.0,0.0)),f.x),mix(hs(i+vec2(0.0,1.0)),hs(i+vec2(1.0,1.0)),f.x),f.y);}'+
+    'float fbm(vec2 p){return 0.5*vn(p)+0.25*vn(p*2.03+1.7)+0.125*vn(p*4.1+3.1)+0.0625*vn(p*8.3+5.2);}'+
+    'void main(){float y=vP.y-uHz;float t=clamp(y/max(1.0-uHz,0.2),0.0,1.0);vec3 c=mix(uHor,uTop,t*t*(3.0-2.0*t));float d=distance(vP,uSunScr);c+=uGlow*exp(-d*d*9.0)*(0.20+uDry*0.25);'+
+    'float haze=(1.0-smoothstep(0.0,0.14,y))*0.25;c=mix(c,uHor,haze*0.35);'+
+    'float below=clamp(-y/0.9,0.0,1.0);c=mix(c,uWater,below);'+
+    'if(uDry>0.5){float st=fbm(vec2(vP.x*uAspect*0.8,vP.y*7.0)+vec2(1.3,0.2));c=mix(c,vec3(0.93,0.80,0.60),smoothstep(0.45,0.75,st)*0.22*(1.0-smoothstep(-0.1,0.6,y))*smoothstep(-0.9,-0.2,y));c=mix(c,c*vec3(1.03,0.97,0.90),t);}'+
+    'if(uClouds>0.5){vec2 cp=vec2(vP.x*uAspect,vP.y);float cl=max(fbm(vec2(cp.x*1.15,cp.y*1.7)+vec2(2.3,0.7)),fbm(vec2(cp.x*1.3,cp.y*1.9)+vec2(-4.1,3.3))*0.96);'+
+    'float bandLo=smoothstep(-0.85,-0.35,y)*(1.0-smoothstep(0.0,0.30,y));float side=smoothstep(0.50,1.0,abs(vP.x)*max(uAspect,0.85));'+
+    'float hi=smoothstep(0.25,0.40,y)*(1.0-smoothstep(0.50,0.66,y))*smoothstep(0.60,0.80,fbm(vec2(cp.x*0.9,cp.y*4.0)+vec2(7.1,1.9)));'+
+    'float cm=max(smoothstep(0.52,0.66,cl)*bandLo*side,hi*0.42);'+
+    'vec3 cc=mix(vec3(0.74,0.77,0.77),vec3(0.95,0.92,0.84),smoothstep(0.56,0.76,cl));if(uDry>0.5)cc=mix(cc,vec3(0.96,0.86,0.70),0.5);c=mix(c,cc,cm*0.9);}'+
+    'float g=fract(sin(dot(floor(gl_FragCoord.xy*0.5),vec2(12.9898,78.233)))*43758.5453);c+=(g-0.5)*uGrain;'+
+    'gl_FragColor=vec4(c,1.0);}';
+  let skyMesh = null;
+  function skyQuad(w) {
+    if (!skyMesh) {
+      const g = new THREE.BufferGeometry();
+      fixBounds(g); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1,-1,0, 1,-1,0, 1,1,0, -1,-1,0, 1,1,0, -1,1,0]), 3));
+      const m = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, fog: false,
+        uniforms: { uTop:{value:new THREE.Vector3()}, uHor:{value:new THREE.Vector3()}, uSunScr:{value:new THREE.Vector2()}, uGlow:{value:new THREE.Vector3(1,0.92,0.78)},
+          uWater:{value:new THREE.Vector3()}, uHz:{value:0}, uGrain:{value:0.034}, uClouds:{value:1}, uAspect:{value:1}, uDry:{value:0} },
+        vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = vec4(position.xy, 0.9999, 1.0); }',
+        fragmentShader: SKY_FS });
+      skyMesh = new THREE.Mesh(g, m); skyMesh.frustumCulled = false; skyMesh.renderOrder = -1000;
+      scene.add(skyMesh);
+    }
+    const u = skyMesh.material.uniforms;
+    u.uTop.value.set(...w.skyTop); u.uHor.value.set(...w.skyHor);
+    u.uWater.value.set(...(state.snow === 'drought' ? [0.74, 0.62, 0.48] : w.skyHor.map((v, i) => v + (w.skyTop[i] - v) * 0.7))); // drought: dusty below the island, not teal
+    const dx = camera.position.x, dz = camera.position.z;
+    u.uHz.value = Math.tan(Math.atan2(camera.position.y - camTgtY, Math.hypot(dx, dz))) / Math.tan(0.425);
+    const SD = data.SUN_DIR, sp = new THREE.Vector3(SD[0] * 100, SD[1] * 100, SD[2] * 100).project(camera);
+    u.uSunScr.value.set(sp.x, sp.y);
+    u.uClouds.value = state.snow === 'powder' ? 0 : 1;
+    u.uDry.value = state.snow === 'drought' ? 1 : 0;
+    u.uAspect.value = canvas.width / canvas.height;
   }
 
+  // contact shadows: a soft dark blob on the ground under every hit-tested prop (lifts, lodge,
+  // guns, village, landmarks), dropped onto the terrain by a downward ray; rebuilt on state change
+  let blobTex = null, blobKey = null;
+  function contactShadows() {
+    if (blobKey === propsKey && groups.blobs) return; blobKey = propsKey;
+    disposeGroup(groups.blobs); groups.blobs = new THREE.Group();
+    if (!blobTex) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+      const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(30,26,34,0.55)'); g.addColorStop(0.55, 'rgba(30,26,34,0.28)'); g.addColorStop(1, 'rgba(30,26,34,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64); blobTex = new THREE.CanvasTexture(c); }
+    const mat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), terr = groups.terrain && groups.terrain.children[0];
+    if (terr) for (const h of hits) {
+      rc.set(new THREE.Vector3(h.x, 8, h.z), down); const hit = rc.intersectObject(terr, false)[0]; if (!hit) continue;
+      const r = Math.max(0.06, Math.min(0.5, h.r * 1.15));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), mat);
+      const n = hit.face ? hit.face.normal.clone() : new THREE.Vector3(0, 1, 0); if (n.y < 0) n.negate();
+      m.position.copy(hit.point).addScaledVector(n, 0.006); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      m.renderOrder = 1; groups.blobs.add(m);
+    }
+    scene.add(groups.blobs);
+  }
   function onStateChanged(now) {
     data = raw.exportCPU(state, now, true);
     hits = data.hits;
@@ -244,19 +319,22 @@ function factory(raw) {
     const w = weather();
     paintSky(w);
     const aspF = Math.min(canvas.clientWidth, window.innerWidth) / Math.max(1, Math.min(canvas.clientHeight, window.innerHeight));
-    const fogPush = aspF < 0.9 ? (Math.min(1.4, Math.pow(0.9 / aspF, 0.5)) - 1) * 11 : 0; // the portrait camera sits further out
+    const fogPush = (portFit(aspF) - 1) * 11; // the portrait camera sits further out
     scene.fog = new THREE.Fog(new THREE.Color().setRGB(...w.skyHor, THREE.SRGBColorSpace), w.fogStart + fogPush, w.fogStart + fogPush + w.fogRange / 0.72);
+    DRY.value = state.snow === 'drought' ? 1 : 0;
     const dusk = isDusk();
     sun.color.setRGB(...(dusk ? [0.90, 0.80, 0.70] : [1.0, 0.95, 0.86]));
     hemi.color.setRGB(...(state.snow === 'drought' ? [0.80, 0.76, 0.70] : [0.64, 0.75, 0.80]));
     const SD = data.SUN_DIR;
     sun.position.set(SD[0] * 15, SD[1] * 15, SD[2] * 15); sun.target.position.set(0, 0, 0);
     // portrait phones: back the camera off so the island spans the width instead of cropping
-    const asp = Math.min(canvas.clientWidth, window.innerWidth) / Math.max(1, Math.min(canvas.clientHeight, window.innerHeight)), port = asp < 0.9 ? Math.min(1.4, Math.pow(0.9 / asp, 0.5)) : 1;
-    const eyeDist = 11.0 * port, eyeH = 3.5 * port, tgtY = 1.75 - (port > 1 ? 0.25 : 0);
+    const asp = Math.min(canvas.clientWidth, window.innerWidth) / Math.max(1, Math.min(canvas.clientHeight, window.innerHeight)), port = portFit(asp);
+    const eyeDist = 11.0 * port, eyeH = 3.5 * port, tgtY = 1.75 - (port > 1 ? 0.35 + 0.6 * (port - 1) : 0); camTgtY = tgtY;
     camera.position.set(Math.cos(yaw) * eyeDist, eyeH, Math.sin(yaw) * eyeDist);
     camera.lookAt(0, tgtY, 0);
     camera.aspect = canvas.width / canvas.height; camera.updateProjectionMatrix();
+    skyQuad(w);
+    contactShadows();
     stepFx(dt, w);
     renderer.render(scene, camera);
     renderer.shadowMap.needsUpdate = false;
@@ -269,23 +347,30 @@ function factory(raw) {
     yaw += 0.15 * dt;
   }
   // chimney smoke / steam / gun plumes (raw.stepParticles) and powder-day snowfall
+  let flake = null;
+  function flakeTex() { // round soft flake instead of square GL points
+    if (flake) return flake; const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d');
+    const g = x.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(255,255,255,0.8)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 32, 32); return (flake = new THREE.CanvasTexture(c));
+  }
   function stepFx(dt, w) {
     if (groups.fx) disposeGroup(groups.fx);
     groups.fx = new THREE.Group();
     const pb = raw.stepParticles(dt, w.skyHor);
     if (pb) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pb.pos.slice(), 3));
+      g.setAttribute('position', new THREE.BufferAttribute(pb.pos.slice(), 3)); fixBounds(g);
       g.setAttribute('color', new THREE.BufferAttribute(linCol(pb.col), 3));
-      groups.fx.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 3.0 * (window.devicePixelRatio || 1), sizeAttenuation: false, vertexColors: true })));
+      const pp = g.attributes.position.array; for (let i = 0; i < pp.length; i++) if (!Number.isFinite(pp[i])) pp[i] = 0;
+      const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 3.0 * (window.devicePixelRatio || 1), sizeAttenuation: false, vertexColors: true })); pts.frustumCulled = false; groups.fx.add(pts);
     }
     if (state.snow === 'powder') {
-      if (!snowPts) { const n = 260, a = new Float32Array(n * 3), R = data.R;
-        for (let i = 0; i < n; i++) { a[i * 3] = (Math.random() - 0.5) * R * 2; a[i * 3 + 1] = Math.random() * 3.5; a[i * 3 + 2] = (Math.random() - 0.5) * R * 2; }
+      if (!snowPts) { const n = 1100, a = new Float32Array(n * 3), R = data.R;
+        for (let i = 0; i < n; i++) { a[i * 3] = (Math.random() - 0.5) * R * 2.2; a[i * 3 + 1] = Math.random() * 4.0; a[i * 3 + 2] = (Math.random() - 0.5) * R * 2.2; }
         snowPts = a; }
-      for (let i = 0; i < snowPts.length / 3; i++) { snowPts[i * 3 + 1] -= dt * 0.6; if (snowPts[i * 3 + 1] < 0) snowPts[i * 3 + 1] = 3.5; }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(snowPts.slice(), 3));
-      groups.fx.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 2.5, sizeAttenuation: false, color: 0xf2f7ff, transparent: true, opacity: 0.85 })));
+      for (let i = 0; i < snowPts.length / 3; i++) { snowPts[i * 3 + 1] -= dt * 0.6; if (snowPts[i * 3 + 1] < 0) snowPts[i * 3 + 1] = 4.0; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(snowPts.slice(), 3)); fixBounds(g);
+      { const sp = new THREE.Points(g, new THREE.PointsMaterial({ size: 3.4 * Math.min(2, window.devicePixelRatio || 1), sizeAttenuation: false, color: 0xf2f7ff, transparent: true, opacity: 0.85, map: flakeTex(), alphaTest: 0.05, depthWrite: false })); sp.frustumCulled = false; groups.fx.add(sp); }
     }
     scene.add(groups.fx);
   }
