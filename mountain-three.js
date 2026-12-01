@@ -161,9 +161,9 @@ function factory(raw) {
 
   function weather() {
     const P = data.PAL, c3 = a => [a[0] / 255, a[1] / 255, a[2] / 255];
-    const skyTop = state.snow === 'powder' ? [0.64, 0.65, 0.68] : (state.snow === 'drought' ? [0.40, 0.55, 0.66] : c3(P.skyTop));
-    const skyHor = state.snow === 'drought' ? [0.86, 0.74, 0.56] : (state.snow === 'powder' ? [0.84, 0.84, 0.84] : c3(P.skyHor));
-    const fogStart = state.snow === 'drought' ? 4.0 : (state.snow === 'powder' ? 6.0 : 11.0);
+    const skyTop = state.snow === 'powder' ? [0.64, 0.65, 0.68] : (state.snow === 'drought' ? [0.24, 0.46, 0.60] : c3(P.skyTop));
+    const skyHor = state.snow === 'drought' ? [0.90, 0.79, 0.60] : (state.snow === 'powder' ? [0.84, 0.84, 0.84] : c3(P.skyHor));
+    const fogStart = state.snow === 'drought' ? 7.0 : (state.snow === 'powder' ? 6.0 : 11.0);
     const fogRange = state.snow === 'drought' ? 14.0 : (state.snow === 'powder' ? 28.0 : 30.0);
     return { skyTop, skyHor, fogStart, fogRange };
   }
@@ -205,7 +205,7 @@ function factory(raw) {
     'float fbm(vec2 p){return 0.5*vn(p)+0.25*vn(p*2.03+1.7)+0.125*vn(p*4.1+3.1)+0.0625*vn(p*8.3+5.2);}'+
     'void main(){float y=vP.y-uHz;float t=clamp(y/max(1.0-uHz,0.2),0.0,1.0);vec3 c=mix(uHor,uTop,t*t*(3.0-2.0*t));float d=distance(vP,uSunScr);c+=uGlow*exp(-d*d*9.0)*(0.20+uDry*0.25);'+
     'float haze=(1.0-smoothstep(0.0,0.14,y))*0.25;c=mix(c,uHor,haze*0.35);'+
-    'float below=clamp(-y/0.9,0.0,1.0);c=mix(c,uWater,below);'+
+    'float below=clamp(-y/0.9,0.0,1.0);vec3 wt=uWater*(0.86+0.22*fbm(vec2(vP.x*uAspect*2.0,vP.y*9.0)))*(1.0-0.18*below);c=mix(c,wt,below);'+
     'if(uDry>0.5){float st=fbm(vec2(vP.x*uAspect*0.8,vP.y*7.0)+vec2(1.3,0.2));c=mix(c,vec3(0.93,0.80,0.60),smoothstep(0.45,0.75,st)*0.22*(1.0-smoothstep(-0.1,0.6,y))*smoothstep(-0.9,-0.2,y));c=mix(c,c*vec3(1.03,0.97,0.90),t);}'+
     'if(uClouds>0.5){vec2 cp=vec2(vP.x*uAspect,vP.y);float cl=max(fbm(vec2(cp.x*1.15,cp.y*1.7)+vec2(2.3,0.7)),fbm(vec2(cp.x*1.3,cp.y*1.9)+vec2(-4.1,3.3))*0.96);'+
     'float bandLo=smoothstep(-0.85,-0.35,y)*(1.0-smoothstep(0.0,0.30,y));float side=smoothstep(0.50,1.0,abs(vP.x)*max(uAspect,0.85));'+
@@ -329,7 +329,7 @@ function factory(raw) {
     sun.position.set(SD[0] * 15, SD[1] * 15, SD[2] * 15); sun.target.position.set(0, 0, 0);
     // portrait phones: back the camera off so the island spans the width instead of cropping
     const asp = Math.min(canvas.clientWidth, window.innerWidth) / Math.max(1, Math.min(canvas.clientHeight, window.innerHeight)), port = portFit(asp);
-    const eyeDist = 11.0 * port, eyeH = 3.5 * port, tgtY = 1.75 - (port > 1 ? 0.35 + 0.6 * (port - 1) : 0); camTgtY = tgtY;
+    const eyeDist = 11.0 * port, eyeH = 3.5 * port, tgtY = 1.75 - (port > 1 ? 0.12 + 0.3 * (port - 1) : 0); camTgtY = tgtY;
     camera.position.set(Math.cos(yaw) * eyeDist, eyeH, Math.sin(yaw) * eyeDist);
     camera.lookAt(0, tgtY, 0);
     camera.aspect = canvas.width / canvas.height; camera.updateProjectionMatrix();
