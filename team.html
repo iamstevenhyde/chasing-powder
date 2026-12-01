@@ -2191,7 +2191,7 @@ function mtnCounts(state){
 // (glUp/glFree, uploaded once per rebuild, not every frame) and the tweenActive rebuild gate
 // (44->60 fps fix and the frozen-tween fix).
 // ==========================================================================
-const MountainGL = (() => {
+const MountainGLRaw = (() => {
   // ---------- math helpers ----------
   function m4Id(){return new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);}
   function m4Mul(a,b){var o=new Float32Array(16);
@@ -2330,6 +2330,14 @@ const MountainGL = (() => {
   // (bottom, v 0-0.5). Both sign quads sample the same texture, so the office sign costs no
   // extra draw call (2026-09-19 art pass; the ceiling is 26 and this pass sits at 24).
   function makeNameTex(text){
+    var c=makeNameCanvas(text);
+    var tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D,null); return tex;
+  }
+  function makeNameCanvas(text){ // shared by the raw-GL texture above and the three.js prototype (?renderer=three)
     var c=document.createElement('canvas'); c.width=512; c.height=192; var x=c.getContext('2d');
     x.fillStyle='#1f2b34'; x.fillRect(0,0,512,96); x.strokeStyle='#e0b65b'; x.lineWidth=6; x.strokeRect(7,7,498,82);
     x.fillStyle='#f3efe4'; x.font='bold 52px "Atkinson Hyperlegible",system-ui,sans-serif'; x.textAlign='center'; x.textBaseline='middle';
@@ -2337,11 +2345,7 @@ const MountainGL = (() => {
     x.fillText(t,256,50);
     x.fillStyle='#d9b45a'; x.fillRect(0,96,512,96); x.strokeStyle='#3a2f24'; x.lineWidth=8; x.strokeRect(8,104,496,80);
     x.fillStyle='#2b2622'; x.font='bold 60px "Atkinson Hyperlegible",system-ui,sans-serif'; x.fillText('PERMITS',256,146);
-    var tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D,null); return tex;
+    return c;
   }
   function pushTextQuad(arr,cx,cy,cz,ang,w,h,v0,v1){ // faces outward along (cos ang, sin ang), like pushPlate; v0..v1 picks the texture row
     if(v0===undefined){ v0=0.5; v1=1.0; }
@@ -4175,8 +4179,55 @@ var QUALITY = {shadows:true, shadowStrength:0.58}, SHADOW_SIZE = 2048, shadowFbo
     o=o||{}; for(var k in o){ if(k==='pal'){ for(var q in o.pal) PAL[q]=o.pal[q]; } else ART[k]=o[k]; }
     if(state && cache.tg) onStateChanged(); propsKey=null; shadowKey=null;
   }
-  return { init, setState, setYaw, getYaw, render, selfTest, quality, hitTest, setReveal, setArt };
+  // CPU-only scene export for the three.js prototype (?renderer=three): the same seeded builders,
+  // no GL calls, its own cache so the raw renderer's GL buffers are never touched.
+  var cpu = {seed:null, seat:null, tg:null, slots:null, trees:null, treeRuns:null};
+  function exportCPU(s, now, withProps){
+    state = s;
+    var newTerrain = false;
+    if(cpu.seed!==s.seed || cpu.seat!==s.seat){
+      cpu.tg = buildTerrain(s.seed,s.seat); cpu.slots = runSlots(s.seed,s.seat);
+      cpu.trees=null; cpu.treeRuns=null; cpu.seed=s.seed; cpu.seat=s.seat; spawnTimes={}; newTerrain = true;
+    }
+    var nr = mtnCounts(s).runs, newTrees = false;
+    if(!cpu.trees || cpu.treeRuns!==nr){ cpu.trees = buildTrees(s.seed,s.seat,cpu.tg,cpu.slots,s); cpu.treeRuns=nr; newTrees = true; }
+    tweenActive = false;
+    var out = { tg:cpu.tg, trees:cpu.trees, newTerrain:newTerrain, newTrees:newTrees,
+      chairs: buildChairsBatch(s,cpu.tg,cpu.slots,now), PAL:PAL, ART:ART, SUN_DIR:SUN_DIR, R:R, WATER_RIM:WATER_RIM };
+    if(withProps){ out.props = buildStaticProps(s,cpu.tg,cpu.slots,now); out.terrCol = terrainColor(s,cpu.tg,cpu.slots); out.terrFx = terrainEffects(s,cpu.tg,cpu.slots); out.hits = hits.slice(); }
+    out.tweenActive = tweenActive;
+    return out;
+  }
+  return { init, setState, setYaw, getYaw, render, selfTest, quality, hitTest, setReveal, setArt,
+    exportCPU, stepParticles, makeNameCanvas, setRevealCPU: function(d){ revealDelay = d || {}; } };
 })();
+// Renderer switch (prototype, branch threejs-proto): ?renderer=three swaps in mountain-three.js,
+// which implements the same API with three.js on top of exportCPU(); anything else keeps raw GL.
+const MTN_RENDERER = new URLSearchParams(location.search).get('renderer') === 'three' ? 'three' : 'gl';
+function makeThreeShim(raw){
+  let impl = null; const pend = {canvas:null, state:null, yaw:0.3, reveal:{}, art:null};
+  window.__mtnThreeReady = (factory) => {
+    impl = factory(raw);
+    if (pend.canvas) impl.init(pend.canvas);
+    if (pend.art) impl.setArt(pend.art);
+    impl.setReveal(pend.reveal); impl.setYaw(pend.yaw);
+    if (pend.state) impl.setState(pend.state);
+  };
+  const sc = document.createElement('script'); sc.type = 'module'; sc.src = 'mountain-three.js'; document.head.appendChild(sc);
+  return {
+    init(c){ pend.canvas = c; if (impl) impl.init(c); },
+    setState(st){ pend.state = st; if (impl) impl.setState(st); },
+    setYaw(y){ pend.yaw = y; if (impl) impl.setYaw(y); },
+    getYaw(){ return impl ? impl.getYaw() : pend.yaw; },
+    render(t){ if (impl) impl.render(t); },
+    selfTest(){ return impl ? impl.selfTest() : {pending:true}; },
+    quality(){ return impl ? impl.quality() : {}; },
+    hitTest(x,y){ return impl ? impl.hitTest(x,y) : null; },
+    setReveal(d){ pend.reveal = d || {}; if (impl) impl.setReveal(d); },
+    setArt(o){ pend.art = Object.assign(pend.art || {}, o); if (impl) impl.setArt(o); },
+  };
+}
+const MountainGL = MTN_RENDERER === 'three' ? makeThreeShim(MountainGLRaw) : MountainGLRaw;
 window.__selfTest = () => MountainGL.selfTest();
 // Mountain-view frame driver, called from loop() exactly like the old diorama's renderMountain():
 // feeds the live build-in-progress state in except in demo mode (a fixed state, set once at boot),
