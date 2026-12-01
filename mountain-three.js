@@ -55,7 +55,7 @@ function factory(raw) {
         'float grn = pg(floor(vWPos.xz*90.0)+floor(vWPos.y*90.0));' +
         'diffuseColor.rgb *= 1.0 - uGrain*0.5 + grn*uGrain;' + 'float sgr = fract(sin(dot(floor(gl_FragCoord.xy*0.5),vec2(41.3,289.1)))*15731.743); diffuseColor.rgb *= 1.0 + (sgr-0.5)*0.05;' +
         'diffuseColor.rgb *= 1.0 - clamp((1.0 - smoothstep(0.02,0.72,vWPos.y))*0.10, 0.0, 0.3);' +
-        (opt.fx ? 'float rk = 1.0 - smoothstep(0.10, 0.45, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))); float lum = dot(diffuseColor.rgb, vec3(0.3,0.59,0.11)); vec3 rock = max(mix(vec3(lum), diffuseColor.rgb, 0.45) * vec3(1.36, 1.29, 1.20) + vec3(0.036, 0.028, 0.020), vec3(0.16, 0.145, 0.13)); rock = mix(rock, rock * vec3(1.12, 1.0, 0.82) + vec3(0.03, 0.015, 0.0), uDry); diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * 0.85);' + 'float cord = sin(vFx.y*155.0); diffuseColor.rgb *= (1.0 - 0.30*vFx.z) * (1.0 + cord*0.04*vFx.x);' : ''));
+        (opt.fx ? 'float rk = 1.0 - smoothstep(0.10, 0.45, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))); float lum = dot(diffuseColor.rgb, vec3(0.3,0.59,0.11)); vec3 rock = max(mix(vec3(lum), diffuseColor.rgb, 0.45) * vec3(1.20, 1.15, 1.08) + vec3(0.020, 0.016, 0.012), vec3(0.16, 0.145, 0.13)); rock = mix(rock, rock * vec3(1.18, 1.0, 0.76) + vec3(0.05, 0.02, 0.0), uDry); diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * 0.85);' + 'float cord = sin(vFx.y*155.0); diffuseColor.rgb *= (1.0 - 0.30*vFx.z) * (1.0 + cord*0.04*vFx.x);' : ''));
       // raw GL lights both faces with the stored normal (no back-face flip); match it
       sh.fragmentShader = patch(sh.fragmentShader, '#include <normal_fragment_begin>', 'normal = normalize(vNormal);');
       // toon band: quantise the direct (sun) irradiance halfway toward 4 steps
@@ -164,7 +164,7 @@ function factory(raw) {
     const skyTop = state.snow === 'powder' ? [0.64, 0.65, 0.68] : (state.snow === 'drought' ? [0.24, 0.46, 0.60] : c3(P.skyTop));
     const skyHor = state.snow === 'drought' ? [0.90, 0.79, 0.60] : (state.snow === 'powder' ? [0.84, 0.84, 0.84] : c3(P.skyHor));
     const fogStart = state.snow === 'drought' ? 7.0 : (state.snow === 'powder' ? 6.0 : 11.0);
-    const fogRange = state.snow === 'drought' ? 14.0 : (state.snow === 'powder' ? 28.0 : 30.0);
+    const fogRange = state.snow === 'drought' ? 22.0 : (state.snow === 'powder' ? 28.0 : 30.0);
     return { skyTop, skyHor, fogStart, fogRange };
   }
   // sky: painted once per weather into a canvas (gradient, side cumulus, paper grain)
@@ -203,7 +203,7 @@ function factory(raw) {
     'float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}'+
     'float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hs(i),hs(i+vec2(1.0,0.0)),f.x),mix(hs(i+vec2(0.0,1.0)),hs(i+vec2(1.0,1.0)),f.x),f.y);}'+
     'float fbm(vec2 p){return 0.5*vn(p)+0.25*vn(p*2.03+1.7)+0.125*vn(p*4.1+3.1)+0.0625*vn(p*8.3+5.2);}'+
-    'void main(){float y=vP.y-uHz;float t=clamp(y/max(1.0-uHz,0.2),0.0,1.0);vec3 c=mix(uHor,uTop,t*t*(3.0-2.0*t));float d=distance(vP,uSunScr);c+=uGlow*exp(-d*d*9.0)*(0.20+uDry*0.25);'+
+    'void main(){float y=vP.y-uHz;float t=clamp(y/max(1.0-uHz,0.2),0.0,1.0);float tt=mix(t,sqrt(t),uDry);vec3 c=mix(uHor,uTop,tt*tt*(3.0-2.0*tt));float d=distance(vP,uSunScr);c+=uGlow*exp(-d*d*9.0)*(0.20+uDry*0.25);'+
     'float haze=(1.0-smoothstep(0.0,0.14,y))*0.25;c=mix(c,uHor,haze*0.35);'+
     'float below=clamp(-y/0.9,0.0,1.0);vec3 wt=uWater*(0.86+0.22*fbm(vec2(vP.x*uAspect*2.0,vP.y*9.0)))*(1.0-0.18*below);c=mix(c,wt,below);'+
     'if(uDry>0.5){float st=fbm(vec2(vP.x*uAspect*0.8,vP.y*7.0)+vec2(1.3,0.2));c=mix(c,vec3(0.93,0.80,0.60),smoothstep(0.45,0.75,st)*0.22*(1.0-smoothstep(-0.1,0.6,y))*smoothstep(-0.9,-0.2,y));c=mix(c,c*vec3(1.03,0.97,0.90),t);}'+

@@ -31,3 +31,9 @@ Not fixed (left for next loop): port gl's sky shader (fbm clouds, screen grain) 
 - Loop 9: NO. Worse only phone s3_drought (6 vs 6.5): flat tan sky, empty band below island. Desk drought and phone maxed equal; all else three better.
 - Phone framing flip-flopped between judges (whole island vs readable props); settled on pull-back cap 1.3.
 - Not merged: loop 9 judge has phone s3_drought worse. Left: painterly drought clouds on phone, empty band under the island on phone, mild right-ridge smudge, faceted plinth seam.
+
+## Loops 10-13 (merged after 13)
+- Fixes: bluer drought sky top with a sqrt gradient, a textured dusty fill below the island, a later and thinner drought fog, a phone target that sits the island lower, darker rock, warmer drought rock.
+- Loop 10: NO (desk drought 6/7, desk maxed 7/8). Loop 11: NO (desk bare 7/8, desk drought 7/8). Loop 12: NO (desk drought 6/7).
+- Loop 13: YES. Three/gl scores. Desk: bare 8/7, s1 8/7, drought 7/7, maxed 8/7, powder 8/7. Phone: bare 8/6, s1 8/6, drought 7/6, maxed 8/6, powder 8/6.
+- Left: a tan band in the drought sky, glare on the white cliff, empty phone margins, the right-ridge smudge and the plinth seam (neither targeted directly).
